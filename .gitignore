@@ -5,3 +5,6 @@ dist/
 .env
 .env.local
 graphify-out/
+
+# project brain state (never committed)
+.positronic/
