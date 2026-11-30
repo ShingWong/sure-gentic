@@ -1,0 +1,516 @@
+# sure-gentic invariant registry (machine-readable companion to docs/INVARIANTS.md)
+# Status: proposed | specified | implemented | tested | hardened | frozen
+# `hardened` requires passing CI evidence linked below. No entry is hardened.
+schema: 1
+part: sure-gentic
+dir: <sure-gentic checkout>
+owner: sure-gentic
+spec: docs/INVARIANTS.md
+version: 0.1.2
+spec_version: 0.1.0
+license: MIT
+updated: 2026-11-30
+brain: sure-gentic
+brain_uuid: a0563c4e-5ef9-41b1-a417-f03ba6ed59a6
+evidence_snapshot: >
+  2026-11-30 working tree at 233e1c8. Project brain returned 0 results via
+  positronic_info, positronic_recall, and positronic_query. Local: npm test
+  46/46 passed; npm pack --dry-run ran prepare (ESM/CJS/NodeNext builds and
+  all three smoke scripts) and passed; manual require('./') and
+  import('./dist/index.js') passed. CI was not observed running.
+
+invariants:
+  - id: SURE-GENTIC-001
+    title: Provider-neutral completion and tool contract
+    statement: >
+      Every registered provider accepts the same Message[], CompletionOptions,
+      and OpenAIFunctionTool[] contract. A provider that cannot honor tools,
+      toolChoice, multimodal content, or streaming rejects with
+      SURE_GENTIC_UNSUPPORTED_CAPABILITY before the network call; it never
+      silently ignores the option. At least two independent adapter families
+      pass the same tool-loop conformance fixture.
+    type: compat
+    enforcement:
+      - type contract in src/types.ts
+      - per-adapter conformance fixture
+      - explicit provider capability descriptor
+    evidence:
+      - src/types.ts:78-85
+      - src/agent.ts:61-155
+      - src/providers/openai.ts:53-88
+      - src/providers/fetch-compatible.ts:32-108
+      - "local 2026-11-30: same tool-loop fixture passed for openai-compatible and fetch-compatible against a local fake server (not committed, not CI)"
+      - "gap: src/providers/anthropic.ts:23-52 ignores tools/toolChoice"
+      - "gap: src/providers/google-aistudio.ts:50-64 ignores tools/toolChoice"
+      - "gap: src/tools/tooloop.test.ts uses a scripted provider, not two real adapters"
+    status: specified
+    failure: SURE_GENTIC_UNSUPPORTED_CAPABILITY
+
+  - id: SURE-GENTIC-002
+    title: JSON-safe, stable tool definitions
+    statement: >
+      getOpenAITools() and getToolSchemas() return JSON-safe, stable schemas:
+      each active tool name matches ^[A-Za-z0-9_-]{1,64}$ and is unique; every
+      property has a JSON Schema type in {string,number,boolean,object,array};
+      required names exist in properties; no undefined, function, symbol,
+      bigint, cycle, or non-finite number is present; and for an unchanged
+      registry insertion sequence the JSON.stringify output is byte-identical.
+    type: compat
+    enforcement:
+      - registration-time schema validator
+      - JSON serialization test
+      - duplicate-name and name-regex tests
+    evidence:
+      - src/tools/registry.ts:86-132
+      - src/tools/types.ts:1-18
+      - src/tools/tooloop.test.ts:59-63
+      - scripts/smoke/tool-name.mjs:1-20
+      - "gap: no JSON.stringify, name-regex, uniqueness, or required-subset test"
+    status: specified
+    failure: SURE_GENTIC_TOOL_SCHEMA_INVALID
+
+  - id: SURE-GENTIC-003
+    title: Unknown tools and arguments fail closed with typed errors
+    statement: >
+      Unknown tool names, tools not offered by the active or allowedTools set,
+      missing required args, wrong types, disallowed enum values, and argument
+      keys not declared in ToolDefinition.parameters never reach a handler.
+      They return success:false with a stable errorCode and no handler side
+      effects. Model-originated calls for non-offered tools are returned as
+      typed tool results, never executed.
+    type: safety
+    enforcement:
+      - registry preflight
+      - strict validator including undeclared-key rejection
+      - negative tests for each error class
+    evidence:
+      - src/tools/validator.ts:14-41
+      - src/tools/registry.ts:62-84
+      - src/agent.ts:88-110
+      - src/tools/tooloop.test.ts:140-167
+      - "gap: validator iterates declared params only and ignores extra keys"
+      - "gap: refusals are prose strings, not errorCode values"
+    status: specified
+    failure: "SURE_GENTIC_TOOL_NOT_FOUND, SURE_GENTIC_TOOL_NOT_ALLOWED, SURE_GENTIC_TOOL_ARGUMENT_INVALID"
+
+  - id: SURE-GENTIC-004
+    title: Bounded tool loop
+    statement: >
+      For finite numeric input, runToolLoop resolves maxRounds =
+      clamp(input ?? 5, 1, 10), makes at most ceil(maxRounds) + 2 provider
+      calls (the rounds plus the declared closing attempts, never more than
+      12), executes at most four tool calls per assistant turn, performs
+      provider and tool calls sequentially, and returns on every path without
+      an automatic retry beyond those closing attempts. Total provider calls
+      never exceed 12, including for non-finite input.
+    type: resource
+    enforcement:
+      - code-level bounds in src/agent.ts
+      - call-count tests for 1, 5, 10, 0, and 11
+    evidence:
+      - src/agent.ts:65
+      - src/agent.ts:75-123
+      - src/agent.ts:129-149
+      - src/tools/tooloop.test.ts:70-96
+      - "gap: no test for 0/11 clamp or the four-call ceiling"
+      - "gap: NaN bypasses the clamp (NaN comparisons are false) and yields 0 rounds plus closing attempts; 011 owns validation"
+    status: implemented
+    failure: SURE_GENTIC_LOOP_LIMIT
+
+  - id: SURE-GENTIC-005
+    title: Cancellable tool loop and deadlines
+    statement: >
+      runToolLoop accepts a caller AbortSignal; aborting it stops further
+      provider and tool calls, aborts the in-flight provider request and any
+      cancellable tool handler, and returns success:false with
+      errorCode CANCELLED within 250 ms (or immediately after a
+      non-cancellable synchronous handler yields). timeoutMs maps to TIMEOUT.
+      No unhandled rejection remains.
+    type: safety
+    enforcement:
+      - signal plumbing through CompletionOptions and tool context
+      - timeout tests for every network provider
+      - unhandled-rejection listener test
+    evidence:
+      - src/types.ts:47-60
+      - src/providers/fetch-compatible.ts:58-78
+      - src/providers/openai.ts:56-68
+      - src/providers/anthropic.ts:31-39
+      - "gap: src/agent.ts:76-81 and 129-135 omit timeoutMs and expose no signal"
+      - "gap: no cancellation tests"
+    status: specified
+    failure: "SURE_GENTIC_CANCELLED, SURE_GENTIC_TIMEOUT"
+
+  - id: SURE-GENTIC-006
+    title: Ordered, idempotent streaming and assembly
+    statement: >
+      For a completeStream run, onChunk is called once per provider text delta,
+      synchronously, in wire order, and never after the promise settles.
+      Returned content is exactly the concatenation of every chunk from that
+      run (UTF-16 code-unit equality), and the cumulative text is a prefix of
+      the final content. Assembly buffers arbitrary transport chunk
+      boundaries, including SSE lines and multi-byte UTF-8 split anywhere; no
+      delta is dropped, duplicated, reordered, or re-emitted. Final
+      finishReason, usage, and toolCalls are provider-reported or absent,
+      never synthesized.
+    type: compat
+    enforcement:
+      - per-provider stream fixtures
+      - split-at-every-byte SSE test
+      - assembly equality test
+      - callback-after-resolution test
+    evidence:
+      - src/providers/openai.ts:90-121
+      - src/providers/openai-compatible.ts:105-131
+      - src/providers/anthropic.ts:54-103
+      - src/providers/google-aistudio.ts:66-81
+      - src/providers/google-vertex.ts:70-84
+      - src/providers/mock.ts:42-58
+      - "gap: src/providers/openrouter.ts:104-115 decodes per network chunk without SSE or UTF-8 buffering"
+      - "gap: OpenAI stream passes raw messages and omits usage/tool calls"
+      - "gap: no stream tests exist"
+    status: specified
+    failure: SURE_GENTIC_STREAM_ASSEMBLY_MISMATCH
+
+  - id: SURE-GENTIC-007
+    title: Message normalization preserves structure without silent truncation
+    statement: >
+      Adapter wiring preserves role, content-part order, and tool structure:
+      system to system/systemInstruction, user to user, assistant to
+      assistant/model, tool to a tool result with matching toolCallId, and
+      assistant toolCalls keep id/name/arguments. No content or tool result is
+      truncated, summarized, or replaced without an explicit documented
+      marker plus SURE_GENTIC_MESSAGE_UNREPRESENTABLE. Multiple system
+      messages are preserved in order or rejected, never silently dropped.
+    type: compat
+    enforcement:
+      - per-adapter message fixtures
+      - round-trip tests
+      - negative truncation tests
+    evidence:
+      - src/providers/openai.ts:17-33
+      - src/providers/openai-compatible.ts:17-33
+      - src/providers/openrouter.ts:7-23
+      - "gap: src/providers/anthropic.ts:26-29 keeps only the first system message and maps every non-assistant role to user"
+      - "gap: src/providers/google-aistudio.ts:41-47 and google-vertex.ts:46-53 collapse roles and system content"
+      - "gap: src/agent.ts:106 silently caps every tool result at 6000 UTF-16 units"
+    status: specified
+    failure: SURE_GENTIC_MESSAGE_UNREPRESENTABLE
+
+  - id: SURE-GENTIC-008
+    title: Typed errors and secret non-disclosure
+    statement: >
+      Every public failure exposes a stable machine-readable errorCode from
+      the taxonomy, a boolean retryable, and a sanitized message. Provider,
+      SDK, and HTTP errors are mapped without copying request headers or
+      bodies. No API key, bearer token, X-API-Key, api_key query value, or
+      key-like string appears in returned errors, logs, or JSON.stringify
+      output. A loop that cannot produce text returns success:false with
+      LOOP_LIMIT, never a successful sentinel answer.
+    type: security
+    enforcement:
+      - error mapper
+      - redaction property tests
+      - sentinel-removal tests
+    evidence:
+      - src/agent.ts:38-42
+      - src/agent.ts:150-154
+      - src/tools/registry.ts:79-83
+      - "gap: redaction covers only sk-, AIza, and ant-api shapes"
+      - "gap: src/providers/openrouter.ts:72-75 includes raw response text in errors"
+      - "gap: src/agent.ts:143-148 returns success:true with sentinel strings"
+      - "gap: no error-code or redaction tests"
+    status: specified
+    failure: "SURE_GENTIC_PROVIDER_HTTP, SURE_GENTIC_LOOP_LIMIT, SURE_GENTIC_INTERNAL"
+
+  - id: SURE-GENTIC-009
+    title: Browser-safe path has no ambient authority
+    statement: >
+      The browser-safe path (FetchCompatibleProvider plus Agent with an
+      injected provider and injected tool config, including package-root
+      import) performs no unguarded access to process, Buffer, require, fs,
+      path, child_process, net, tls, worker_threads, eval, or new Function.
+      Credentials and base URLs are constructor-injected; env is read only
+      through guarded nodeEnv(); no secret backend key is required in a
+      browser example. Node-only SDK imports do not execute at package import
+      time.
+    type: security
+    enforcement:
+      - static grep gate
+      - process-hidden smoke
+      - real browser bundle test before hardened
+    evidence:
+      - src/providers/fetch-compatible.ts
+      - src/config.ts:11-13
+      - src/providers/factory.ts:46-48
+      - scripts/smoke/no-process.mjs:1-55
+      - npm run build (CI and local)
+      - "caveat: Node with hidden process, not a browser bundle; Buffer is not hidden"
+    status: tested
+    failure: SURE_GENTIC_BROWSER_AUTHORITY_VIOLATION
+
+  - id: SURE-GENTIC-010
+    title: Provider-reported token usage only
+    statement: >
+      CompletionResponse.usage is present iff the provider response contained
+      token counts; values are copied without estimation, including zero only
+      if reported. If usage is absent, usage is undefined and cost/token facts
+      are unknown; they are never derived from countTokens() or character
+      length. countTokens() is documented as an estimate and never used for
+      accounting. No cost is claimed unless a host applies a versioned price
+      table.
+    type: compat
+    enforcement:
+      - per-provider usage fixture
+      - absent-usage tests
+      - no-estimate assertion
+    evidence:
+      - src/providers/openai.ts:79-83
+      - src/providers/openai-compatible.ts:95-99
+      - src/providers/fetch-compatible.ts:98-104
+      - src/providers/openrouter.ts:82
+      - "gap: src/providers/anthropic.ts:44-48 and 99 coerce missing usage to zeros"
+      - "gap: google-aistudio.ts:62-64 and google-vertex.ts:66-68 return no usage"
+      - "gap: mock.ts:16-37 reports synthetic zeros"
+      - "gap: all countTokens implementations use length/4"
+      - "gap: no usage tests"
+    status: specified
+    failure: SURE_GENTIC_USAGE_UNKNOWN (marker, not an error)
+
+  - id: SURE-GENTIC-011
+    title: Explicit configuration precedence and validation
+    statement: >
+      Configuration precedence is fixed and applied once before the first
+      provider call: explicit host-injected options, then explicit Agent or
+      provider options, then documented environment variables, then defaults.
+      An explicit invalid value fails with CONFIG_INVALID and never falls back
+      to a default. AI_PROVIDER selects that provider or fails; it does not
+      silently select by priority. AI_TEMPERATURE parses to a finite number in
+      [0,2], AI_MODEL is non-empty, maxRounds is an integer in [1,10], and
+      base URLs are absolute http(s). Key names are consistent between
+      loadConfig() and the factory.
+    type: safety
+    enforcement:
+      - validation at config load
+      - precedence tests
+      - invalid-value tests
+    evidence:
+      - src/config.ts:15-23
+      - src/providers/factory.ts:46-95
+      - src/providers/factory.ts:28-35
+      - src/providers/factory.test.ts
+      - "gap: no validation; AI_PROVIDER only affects mock; invalid provider name falls back by priority"
+      - "gap: loadConfig reads GOOGLE_GEMINI_API_KEY while the factory reads GOOGLE_API_KEY"
+      - "gap: tests cover only mock and no-provider cases"
+    status: specified
+    failure: SURE_GENTIC_CONFIG_INVALID
+
+  - id: SURE-GENTIC-012
+    title: ESM/CJS package-root import contract
+    statement: >
+      The package root resolves under both import and require on Node >=20 via
+      package.json.exports, with matching type declarations; no consumer deep
+      import is required. ESM output uses explicit .js relative specifiers and
+      contains no require; CJS output is marked type commonjs and loads with
+      require(). The packed tarball contains dist and excludes tests, src, and
+      secrets.
+    type: compat
+    enforcement:
+      - packed-tarball CI job
+      - ESM/CJS smoke
+      - export-map check
+    evidence:
+      - package.json:10-17
+      - tsconfig.json
+      - tsconfig.cjs.json
+      - tsconfig.nodenext.json
+      - dist/cjs/package.json
+      - scripts/smoke/node-import.mjs:1-21
+      - npm pack --dry-run (2026-11-30)
+      - "gap: CJS require is not exercised in CI"
+      - "gap: consumer type resolution is not tested"
+    status: implemented
+    failure: SURE_GENTIC_IMPORT_UNSUPPORTED
+
+  - id: SURE-GENTIC-013
+    title: Optional peer dependencies are truly optional
+    statement: >
+      Importing the package root and using an unrelated provider never
+      requires an optional peer SDK. If a selected provider's SDK is absent,
+      that provider fails with SURE_GENTIC_PEER_MISSING and a sanitized
+      install instruction, with no unhandled promise rejection. The SDK is
+      loaded only inside the selected provider's construction or use path.
+    type: compat
+    enforcement:
+      - peer-missing fixture per SDK
+      - unhandled-rejection listener
+      - root-import test
+    evidence:
+      - package.json:24-39
+      - "gap: src/providers/openai.ts:43-47 and anthropic.ts:13-17 create clientReady promises with no catch"
+      - src/providers/openai-compatible.ts:54-64
+      - src/providers/google-aistudio.ts:28-36
+      - src/providers/google-vertex.ts:31-41
+      - "gap: no missing-SDK tests"
+    status: specified
+    failure: SURE_GENTIC_PEER_MISSING
+
+  - id: SURE-GENTIC-014
+    title: Stated determinism limits
+    statement: >
+      The framework does not guarantee equal model output for equal input.
+      Only framework transforms are deterministic: registry schema order for a
+      fixed insertion sequence, message wiring for a fixed input and provider
+      version, and loop bounds. Model text, tool-call choice, provider-assigned
+      ids, streaming segmentation, time, and network results are not.
+      CompletionOptions has no seed; adding one is additive. Random fallback
+      ids are not reproducible identifiers and callers needing stable ids must
+      supply them.
+    type: determinism
+    enforcement:
+      - documentation
+      - seed capability decision
+      - tests for deterministic transforms only
+    evidence:
+      - src/types.ts:47-60
+      - src/providers/openrouter.ts:86
+      - src/providers/mock.ts:72
+      - src/tools/builtin.ts:176-185
+      - "gap: no determinism tests"
+    status: specified
+    failure: n/a (documented limitation; no error)
+
+  - id: SURE-GENTIC-015
+    title: No fabricated success from a failed live tool backend
+    statement: >
+      When a live tool backend is configured and fails, the tool returns
+      success:false with TOOL_BACKEND_UNAVAILABLE (or a backend-specific code)
+      and a sanitized cause. Synthetic or mock results are returned only when
+      no live backend is configured and the caller explicitly opts into mock
+      mode. A live failure is never reported as a successful result.
+    type: safety
+    enforcement:
+      - backend-failure fixtures
+      - explicit mock opt-in
+      - result-integrity test
+    evidence:
+      - src/tools/builtin.ts:69-99
+      - src/tools/builtin.test.ts:118-128
+      - README.md:249
+      - "gap: web_search falls through to mock and returns success after a live failure; no allowMock flag"
+    status: specified
+    failure: SURE_GENTIC_TOOL_BACKEND_UNAVAILABLE
+
+open_items:
+  - id: OPEN-SURE-GENTIC-001
+    question: >
+      Do Anthropic and Google get real tool/tool-result support, or an explicit
+      UNSUPPORTED_CAPABILITY descriptor? Product scope decision needed.
+    owner: owner + consumers
+    due: before 0.2
+    severity: high
+  - id: OPEN-SURE-GENTIC-002
+    question: >
+      Add a tool-schema validator (names, uniqueness, JSON serializability,
+      required subset) and enforce it at registration.
+    owner: owner
+    due: next pass
+    severity: medium
+  - id: OPEN-SURE-GENTIC-003
+    question: >
+      Reject undeclared arguments and non-finite numbers; decide whether object
+      may accept arrays; publish stable tool error codes.
+    owner: owner
+    due: next pass
+    severity: high
+  - id: OPEN-SURE-GENTIC-004
+    question: >
+      Remove silent slice(0, 4) tool-call drop and slice(0, 6000) result
+      truncation; choose explicit limits and typed markers.
+    owner: owner
+    due: next pass
+    severity: high
+  - id: OPEN-SURE-GENTIC-005
+    question: >
+      Add AbortSignal and deadline plumbing through runToolLoop, providers, and
+      tool handlers; test no unhandled rejection.
+    owner: owner
+    due: before 0.2
+    severity: high
+  - id: OPEN-SURE-GENTIC-006
+    question: >
+      Buffer SSE lines and UTF-8 across network chunks; add stream assembly
+      tests for every adapter; decide stream tool-call and usage support.
+    owner: owner
+    due: next pass
+    severity: high
+  - id: OPEN-SURE-GENTIC-007
+    question: >
+      Implement role/tool preservation for Anthropic and Google or fail closed;
+      preserve multiple system messages; make file placeholders typed.
+    owner: owner
+    due: before 0.2
+    severity: high
+  - id: OPEN-SURE-GENTIC-008
+    question: >
+      Introduce SureGenticError, errorCode, and retryable; broaden redaction to
+      bearer/header/query keys; stop returning sentinel success.
+    owner: owner
+    due: before 0.2
+    severity: high
+  - id: OPEN-SURE-GENTIC-009
+    question: >
+      Run a real browser bundle test; decide whether the root should expose a
+      browser-only entrypoint; document Node-only providers.
+    owner: owner
+    due: before hardened
+    severity: medium
+  - id: OPEN-SURE-GENTIC-010
+    question: >
+      Map Google usage if the SDK exposes it; define unknown-usage behavior;
+      decide whether a cost/price table is in scope.
+    owner: owner + sure-benchmark
+    due: before 0.2
+    severity: medium
+  - id: OPEN-SURE-GENTIC-011
+    question: >
+      Define config-object injection and precedence; honor AI_PROVIDER;
+      reconcile GOOGLE_GEMINI_API_KEY vs GOOGLE_API_KEY; validate before
+      provider construction.
+    owner: owner
+    due: next pass
+    severity: high
+  - id: OPEN-SURE-GENTIC-012
+    question: >
+      Add CJS/package-exports CI smoke and third-party notices for peer SDKs.
+    owner: owner
+    due: before 0.2
+    severity: medium
+  - id: OPEN-SURE-GENTIC-013
+    question: >
+      Make missing optional peers fail typed and avoid unhandled rejections;
+      test with SDKs uninstalled.
+    owner: owner
+    due: next pass
+    severity: medium
+  - id: OPEN-SURE-GENTIC-014
+    question: >
+      Decide whether to add seed/provider-options pass-through; make random
+      fallback ids injectable or remove them.
+    owner: owner + consumers
+    due: before 0.2
+    severity: low
+  - id: OPEN-SURE-GENTIC-015
+    question: >
+      Remove mock-on-live-failure in web_search or require explicit allowMock;
+      update the test that currently asserts the fallback.
+    owner: owner
+    due: next pass
+    severity: high
+  - id: OPEN-SURE-GENTIC-016
+    question: >
+      Decide registry isolation model (process singleton vs per-Agent) for
+      multi-tenant and browser hosts.
+    owner: owner + consumers
+    due: before 1.0
+    severity: medium
