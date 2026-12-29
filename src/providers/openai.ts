@@ -1,5 +1,5 @@
 import type { LLMProvider, Message, CompletionOptions, CompletionResponse } from '../types.js';
-import { nodeEnv } from '../config.js';
+import { readSecretEnv } from '../config.js';
 import { toOpenAIContent } from './multimodal.js';
 
 function safeParseArgs(raw: unknown): Record<string, unknown> {
@@ -39,7 +39,7 @@ export class OpenAIProvider implements LLMProvider {
 
   constructor(apiKey?: string, defaultModel = 'gpt-4o') {
     this.defaultModel = defaultModel;
-    const key = apiKey || nodeEnv().OPENAI_API_KEY;
+    const key = apiKey || readSecretEnv('OPENAI_API_KEY');
     this.clientReady = (async () => {
       const { default: OpenAI } = await import('openai');
       return new OpenAI({ apiKey: key });
@@ -129,7 +129,7 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   async validateConfig(): Promise<boolean> {
-    return !!nodeEnv().OPENAI_API_KEY;
+    return !!readSecretEnv('OPENAI_API_KEY');
   }
 }
 

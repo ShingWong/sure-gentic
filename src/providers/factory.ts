@@ -1,5 +1,5 @@
 import type { LLMProvider, ProviderType } from '../types.js';
-import { nodeEnv } from '../config.js';
+import { nodeEnv, readSecretEnv } from '../config.js';
 import { OpenAIProvider } from './openai.js';
 import { AnthropicProvider } from './anthropic.js';
 import { GoogleAIStudioProvider } from './google-aistudio.js';
@@ -48,22 +48,29 @@ export class LLMProviderFactory {
     const env = nodeEnv();
     const registered: string[] = [];
 
-    if (env.OPENAI_API_KEY && !env.VISION_BASE_URL) {
-      const p = new OpenAIProvider();
+    const openaiKey = readSecretEnv('OPENAI_API_KEY', env);
+    const anthropicKey = readSecretEnv('ANTHROPIC_API_KEY', env);
+    const googleKey = readSecretEnv('GOOGLE_API_KEY', env);
+    const vertexKey = readSecretEnv('GOOGLE_VERTEX_KEY', env);
+    const visionKey = readSecretEnv('VISION_API_KEY', env);
+    const openrouterKey = readSecretEnv('OPENROUTER_API_KEY', env);
+
+    if (openaiKey && !env.VISION_BASE_URL) {
+      const p = new OpenAIProvider(openaiKey);
       this.register(p);
       registered.push('openai');
     }
-    if (env.ANTHROPIC_API_KEY) {
-      const p = new AnthropicProvider();
+    if (anthropicKey) {
+      const p = new AnthropicProvider(anthropicKey);
       this.register(p);
       registered.push('anthropic');
     }
-    if (env.GOOGLE_API_KEY) {
-      const p = new GoogleAIStudioProvider();
+    if (googleKey) {
+      const p = new GoogleAIStudioProvider(googleKey);
       this.register(p);
       registered.push('google');
     }
-    if (env.GOOGLE_VERTEX_PROJECT || env.GOOGLE_VERTEX_KEY) {
+    if (env.GOOGLE_VERTEX_PROJECT || vertexKey) {
       const p = new GoogleVertexProvider();
       this.register(p);
       registered.push('google-vertex');
@@ -71,13 +78,13 @@ export class LLMProviderFactory {
     if (env.VISION_BASE_URL || env.OPENAI_BASE_URL) {
       const p = new OpenAICompatibleProvider({
         baseURL: env.VISION_BASE_URL || env.OPENAI_BASE_URL,
-        apiKey: env.VISION_API_KEY || env.OPENAI_API_KEY,
+        apiKey: visionKey || openaiKey,
       });
       this.register(p);
       registered.push('openai-compatible');
     }
-    if (env.OPENROUTER_API_KEY) {
-      const p = new OpenRouterProvider();
+    if (openrouterKey) {
+      const p = new OpenRouterProvider(openrouterKey);
       this.register(p);
       registered.push('openrouter');
     }

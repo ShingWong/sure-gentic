@@ -1,18 +1,19 @@
 import type { ToolDefinition, ToolHandler, ToolContext } from './types.js';
 import { ToolRegistryService } from './registry.js';
+import { readSecretEnv } from '../config.js';
 
-/** Injected keys (configureBuiltinTools) win; env is the fallback. */
+/** Injected keys (configureBuiltinTools) win; *_FILE / CREDENTIALS_DIRECTORY / env is the fallback. */
 let configuredSearchApiKey: string | undefined;
 let configuredExaApiKey: string | undefined;
 
 function resolveSearchApiKey(): string | undefined {
   if (configuredSearchApiKey) return configuredSearchApiKey;
-  return typeof process !== 'undefined' ? process.env.SEARCH_API_KEY : undefined;
+  return readSecretEnv('SEARCH_API_KEY');
 }
 
 function resolveExaApiKey(): string | undefined {
   if (configuredExaApiKey) return configuredExaApiKey;
-  return typeof process !== 'undefined' ? process.env.EXA_API_KEY : undefined;
+  return readSecretEnv('EXA_API_KEY');
 }
 
 /**

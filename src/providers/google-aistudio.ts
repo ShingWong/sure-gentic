@@ -1,5 +1,5 @@
 import type { LLMProvider, Message, CompletionOptions, CompletionResponse, ContentPart } from '../types.js';
-import { nodeEnv } from '../config.js';
+import { nodeEnv, readSecretEnv } from '../config.js';
 
 /** Convert content parts to Gemini inlineData/text format */
 function toGeminiParts(content: string | ContentPart[]): any[] {
@@ -24,7 +24,7 @@ export class GoogleAIStudioProvider implements LLMProvider {
   constructor(apiKey?: string, defaultModel = 'gemini-2.5-flash-lite') {
     this.defaultModel = defaultModel;
     const env = nodeEnv();
-    const key = apiKey || env.GOOGLE_API_KEY || env.VISION_API_KEY || '';
+    const key = apiKey || readSecretEnv('GOOGLE_API_KEY', env) || readSecretEnv('VISION_API_KEY', env) || '';
     this.clientReady = (async () => {
       try {
         // @ts-ignore
@@ -89,7 +89,7 @@ const { GoogleGenerativeAI } = await import('@google/generative-ai');
 
   async getAvailableModels(): Promise<string[]> {
     const env = nodeEnv();
-    const key = env.GOOGLE_API_KEY || env.VISION_API_KEY;
+    const key = readSecretEnv('GOOGLE_API_KEY', env) || readSecretEnv('VISION_API_KEY', env);
     if (key) {
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1/models?key=${key}`, { signal: AbortSignal.timeout(8000) });
@@ -107,6 +107,6 @@ const { GoogleGenerativeAI } = await import('@google/generative-ai');
 
   async validateConfig(): Promise<boolean> {
     const env = nodeEnv();
-    return !!(env.GOOGLE_API_KEY || env.VISION_API_KEY);
+    return !!(readSecretEnv('GOOGLE_API_KEY', env) || readSecretEnv('VISION_API_KEY', env));
   }
 }

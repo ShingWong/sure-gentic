@@ -1,5 +1,5 @@
 import type { LLMProvider, Message, CompletionOptions, CompletionResponse } from '../types.js';
-import { nodeEnv } from '../config.js';
+import { readSecretEnv } from '../config.js';
 import { toAnthropicBlocks, messageText } from './multimodal.js';
 
 export class AnthropicProvider implements LLMProvider {
@@ -9,7 +9,7 @@ export class AnthropicProvider implements LLMProvider {
 
   constructor(apiKey?: string, defaultModel = 'claude-sonnet-4-20250514') {
     this.defaultModel = defaultModel;
-    const key = apiKey || nodeEnv().ANTHROPIC_API_KEY;
+    const key = apiKey || readSecretEnv('ANTHROPIC_API_KEY');
     this.clientReady = (async () => {
       const { default: Anthropic } = await import('@anthropic-ai/sdk');
       return new Anthropic({ apiKey: key });
@@ -111,7 +111,7 @@ export class AnthropicProvider implements LLMProvider {
   }
 
   async validateConfig(): Promise<boolean> {
-    return !!nodeEnv().ANTHROPIC_API_KEY;
+    return !!readSecretEnv('ANTHROPIC_API_KEY');
   }
 }
 
