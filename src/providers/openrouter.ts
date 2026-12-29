@@ -1,5 +1,5 @@
 import type { LLMProvider, Message, CompletionOptions, CompletionResponse } from '../types.js'
-import { nodeEnv } from '../config.js'
+import { nodeEnv, readSecretEnv } from '../config.js'
 import { toOpenAIContent } from './multimodal.js'
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
@@ -50,7 +50,7 @@ export class OpenRouterProvider implements LLMProvider {
 
   constructor(apiKey?: string, defaultModel?: string) {
     const env = nodeEnv();
-    this.apiKey = apiKey || env.OPENROUTER_API_KEY || env.VISION_API_KEY || ''
+    this.apiKey = apiKey || readSecretEnv('OPENROUTER_API_KEY', env) || readSecretEnv('VISION_API_KEY', env) || ''
     this.defaultModel = defaultModel || env.AI_MODEL || 'openai/gpt-4o'
   }
 

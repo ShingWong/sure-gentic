@@ -1,5 +1,5 @@
 import type { LLMProvider, Message, CompletionOptions, CompletionResponse, ContentPart } from '../types.js';
-import { nodeEnv } from '../config.js';
+import { nodeEnv, readSecretEnv } from '../config.js';
 
 /** Convert content parts to Vertex AI inlineData/text format */
 function toVertexParts(content: string | ContentPart[]): any[] {
@@ -97,7 +97,7 @@ const { GoogleGenerativeAI } = await import('@google/generative-ai');
     if (project) {
       try {
         const res = await fetch(`https://${location}-aiplatform.googleapis.com/v1/projects/${project}/locations/${location}/publishers/google/models`, {
-          headers: { 'Authorization': 'Bearer ' + (env.GOOGLE_VERTEX_KEY || '') },
+          headers: { 'Authorization': 'Bearer ' + (readSecretEnv('GOOGLE_VERTEX_KEY', env) || '') },
           signal: AbortSignal.timeout(8000),
         });
         if (res.ok) {

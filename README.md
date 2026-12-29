@@ -461,6 +461,16 @@ can use it.
 4. Register any needed tools via `ToolRegistryService`
 5. Instantiate `Agent` and call `agent.run(skill, context)`
 
+## Secret Handling (`*_FILE` & systemd `CREDENTIALS_DIRECTORY`)
+
+To avoid placing API keys in `/proc/<pid>/environ` (visible to same-UID child processes and `ps e`), `readSecretEnv(name)` and all built-in Node providers/tools resolve secrets in this order:
+
+1. `<NAME>_FILE` — explicit file path (enforces owner-only `0600`/`0400` permissions on POSIX; e.g., `OPENAI_API_KEY_FILE=/run/secrets/openai_api_key`).
+2. `${CREDENTIALS_DIRECTORY}/<NAME>` — native systemd `LoadCredential=` / `SetCredentialEncrypted=` directory.
+3. `<NAME>` — standard environment variable fallback (or explicit `apiKey` / `configureBuiltinTools(...)` injection, which always wins).
+
+In browser/non-Node runtimes (`typeof process === 'undefined'`), `readSecretEnv` returns `undefined` with zero Node built-in dependencies.
+
 ## Development
 
 ```bash
